@@ -62,6 +62,7 @@
       const [approvePIN, setApprovePIN] = useState("");
       const [approvePINErr, setApprovePINErr] = useState("");
       const [pendingApproveId, setPendingApproveId] = useState(null);
+      const [pdfReady, setPdfReady] = useState(null);
 
       function setRow(i, field, val) {
         setRows(prev => prev.map((r, idx) => idx === i ? { ...r, [field]: String(val) } : r));
@@ -258,13 +259,35 @@
         let file = null;
         try { file = new File([blob], fname, { type: "application/pdf" }); } catch (e) {}
 
-        // On a phone this opens the share sheet, so the PDF can go straight into Outlook.
-        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-          navigator.share({ files: [file], title: "Westbrook Delivery Requests" })
-            .catch(err => { if (err && err.name !== "AbortError") downloadBlob(blob, fname); });
-          return;
+        // Show a "PDF ready" panel; its buttons run the share or open on their own tap,
+        // which iPhones need before they'll show the share sheet.
+        if (pdfReady && pdfReady.url) URL.revokeObjectURL(pdfReady.url);
+        setPdfReady({ blob, file, fname, url: URL.createObjectURL(blob) });
+      }
+
+      function canSharePdf() {
+        return !!(pdfReady && pdfReady.file && navigator.canShare && navigator.canShare({ files: [pdfReady.file] }));
+      }
+
+      function sharePdf() {
+        if (!pdfReady) return;
+        if (canSharePdf()) {
+          navigator.share({ files: [pdfReady.file], title: "Westbrook Delivery Requests" })
+            .catch(err => { if (err && err.name !== "AbortError") openPdf(); });
+        } else {
+          openPdf();
         }
-        downloadBlob(blob, fname);
+      }
+
+      function openPdf() {
+        if (!pdfReady) return;
+        const win = window.open(pdfReady.url, "_blank");
+        if (!win) downloadBlob(pdfReady.blob, pdfReady.fname);
+      }
+
+      function closePdf() {
+        if (pdfReady && pdfReady.url) setTimeout(() => URL.revokeObjectURL(pdfReady.url), 60000);
+        setPdfReady(null);
       }
 
       function downloadBlob(blob, fname) {
@@ -485,6 +508,20 @@
                       <div style={{ fontSize: 11, color: "#888", marginTop: 2 }}>Approved requests only</div>
                     </div>
                     <button onClick={generatePDF} style={{ padding: "10px 22px", background: "#1a3a5c", color: "#fff", border: "none", borderRadius: 6, fontSize: 14, fontWeight: 700, cursor: "pointer" }}>Download PDF</button>
+                  </div>
+                )}
+
+                {pdfReady && (
+                  <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 20 }}>
+                    <div style={{ background: "#fff", borderRadius: 12, padding: 28, maxWidth: 340, width: "100%", textAlign: "center" }}>
+                      <div style={{ fontSize: 18, fontWeight: 700, color: "#1a3a5c", marginBottom: 8 }}>PDF ready</div>
+                      <div style={{ fontSize: 13, color: "#666", marginBottom: 18 }}>{pdfReady.fname}</div>
+                      <button onClick={sharePdf} style={{ width: "100%", padding: "12px", background: "#1a3a5c", color: "#fff", border: "none", borderRadius: 8, fontSize: 15, fontWeight: 700, cursor: "pointer", marginBottom: 10 }}>{canSharePdf() ? "Share / Email PDF" : "Open PDF"}</button>
+                      {canSharePdf() && (
+                        <button onClick={openPdf} style={{ width: "100%", padding: "10px", background: "#fff", color: "#1a3a5c", border: "1px solid #1a3a5c", borderRadius: 8, fontSize: 14, cursor: "pointer", marginBottom: 10 }}>Open PDF</button>
+                      )}
+                      <button onClick={closePdf} style={{ width: "100%", padding: "10px", background: "none", color: "#888", border: "none", fontSize: 13, cursor: "pointer" }}>Close</button>
+                    </div>
                   </div>
                 )}
 
