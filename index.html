@@ -7,6 +7,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: #f0f2f5; font-family: Georgia, serif; }
@@ -206,6 +208,74 @@
       }
 
       function generatePDF() {
+        const reqs = getFiltered().filter(r => r.fields["Approved"]);
+        if (!reqs.length) { alert("No approved requests to export."); return; }
+        if (!window.jspdf || !window.jspdf.jsPDF) { printPDF(); return; }
+
+        const now = new Date();
+        const date = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+        const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" });
+        const W = doc.internal.pageSize.getWidth();
+
+        doc.setFillColor(26, 58, 92);
+        doc.rect(36, 36, W - 72, 52, "F");
+        doc.setTextColor(168, 196, 224); doc.setFontSize(9);
+        doc.text("Pine State Beverage", 50, 56);
+        doc.setTextColor(255, 255, 255); doc.setFontSize(16); doc.setFont("helvetica", "bold");
+        doc.text("Westbrook Delivery Requests", 50, 76);
+        doc.setFontSize(10); doc.setFont("helvetica", "normal");
+        doc.text(date, W - 50, 66, { align: "right" });
+
+        let grand = 0;
+        const body = reqs.map((req, idx) => {
+          const f = req.fields;
+          const t = toMoney(f["Invoice Total"]);
+          grand += t;
+          return [String(idx + 1), f["Date"] || "", f["Submit to"] || "", f["Submitted by"] || "",
+                  String(f["Acct #"] || "-"), String(f["Account name"] || "-"), "$" + t.toFixed(2), f["Reason"] || "-"];
+        });
+
+        doc.autoTable({
+          startY: 104,
+          margin: { left: 36, right: 36 },
+          head: [["#", "Date", "To", "From", "Acct #", "Account Name", "Invoice Total", "Reason"]],
+          body: body,
+          foot: [[{ content: "GRAND TOTAL - " + reqs.length + " Approved Request" + (reqs.length !== 1 ? "s" : ""), colSpan: 6 },
+                  { content: "$" + grand.toFixed(2), styles: { halign: "right" } }, ""]],
+          styles: { fontSize: 8, cellPadding: 4 },
+          headStyles: { fillColor: [26, 58, 92], textColor: 255 },
+          footStyles: { fillColor: [26, 58, 92], textColor: 255, fontSize: 10 },
+          columnStyles: { 0: { cellWidth: 20 }, 6: { halign: "right" } },
+          showFoot: "lastPage"
+        });
+
+        const y = doc.lastAutoTable.finalY + 18;
+        doc.setTextColor(170, 170, 170); doc.setFontSize(8);
+        doc.text("Pine State Beverage · Westbrook Delivery · Generated " + now.toLocaleString(), W / 2, y, { align: "center" });
+
+        const fname = "Westbrook-Delivery-" + now.toISOString().slice(0, 10) + ".pdf";
+        const blob = doc.output("blob");
+        let file = null;
+        try { file = new File([blob], fname, { type: "application/pdf" }); } catch (e) {}
+
+        // On a phone this opens the share sheet, so the PDF can go straight into Outlook.
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: "Westbrook Delivery Requests" })
+            .catch(err => { if (err && err.name !== "AbortError") downloadBlob(blob, fname); });
+          return;
+        }
+        downloadBlob(blob, fname);
+      }
+
+      function downloadBlob(blob, fname) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = fname;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+
+      function printPDF() {
         const reqs = getFiltered().filter(r => r.fields["Approved"]);
         if (!reqs.length) { alert("No approved requests to export."); return; }
         const date = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
